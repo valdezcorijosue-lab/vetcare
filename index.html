@@ -1,1 +1,338 @@
 
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VetCare - Veterinaria</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial;background:#f1f6f3;color:#26382e}
+header{background:#167d55;color:white;padding:22px}
+header h1{margin:0}
+main{max-width:900px;margin:auto;padding:15px}
+.card{background:white;padding:18px;border-radius:14px;margin:14px 0;box-shadow:0 2px 8px #0001}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#e5f4eb;padding:15px;border-radius:12px}
+.stat strong{font-size:26px;color:#167d55}
+input,select,textarea{width:100%;padding:12px;margin:7px 0;border:1px solid #ddd;border-radius:8px;font-size:16px;background:white}
+button{padding:12px;border:0;border-radius:8px;background:#167d55;color:white;margin:5px 2px;cursor:pointer}
+form button{width:100%}
+.delete{background:#c43d3d}
+.item{border-bottom:1px solid #eee;padding:12px 0;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.item p{margin:5px 0;color:#667}
+small{color:#667}
+.hidden{display:none}
+#status{padding:10px;background:#e5f4eb;border-radius:8px}
+@media(max-width:450px){main{padding:10px}.item{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+
+<header>
+<h1>🐾 VetCare</h1>
+<p>Gestión de clínica veterinaria</p>
+</header>
+
+<main>
+<section class="card">
+<h2>Panel principal</h2>
+<label>Seleccionar rol demo</label>
+<select id="role">
+<option>Administrador</option>
+<option>Recepción</option>
+<option>Veterinario</option>
+<option>Cliente</option>
+</select>
+<p>Rol actual: <b id="currentRole">Administrador</b></p>
+</section>
+
+<section class="stats">
+<div class="stat">🐶 Mascotas<br><strong id="totalPets">0</strong></div>
+<div class="stat">👥 Dueños<br><strong id="totalOwners">0</strong></div>
+<div class="stat">📅 Citas<br><strong id="totalAppointments">0</strong></div>
+<div class="stat">🩺 Atenciones<br><strong id="totalVisits">0</strong></div>
+</section>
+
+<p id="status">Conectando con Supabase...</p>
+
+<section class="card" id="ownerSection">
+<h2>👥 Registrar dueño</h2>
+<form id="ownerForm">
+<input id="ownerName" placeholder="Nombre completo" required>
+<input id="ownerPhone" placeholder="Teléfono">
+<input id="ownerEmail" type="email" placeholder="Correo">
+<button>Guardar dueño</button>
+</form>
+</section>
+
+<section class="card" id="petSection">
+<h2>🐶 Registrar mascota</h2>
+<form id="petForm">
+<input id="petName" placeholder="Nombre de mascota" required>
+<select id="petSpecies">
+<option>Perro</option>
+<option>Gato</option>
+<option>Ave</option>
+<option>Otro</option>
+</select>
+<input id="petBreed" placeholder="Raza">
+<input id="petAge" type="number" min="0" placeholder="Edad">
+<select id="petOwner">
+<option value="">Seleccionar dueño</option>
+</select>
+<button>Guardar mascota</button>
+</form>
+</section>
+
+<section class="card" id="appointmentSection">
+<h2>📅 Registrar cita</h2>
+<form id="appointmentForm">
+<select id="appointmentPet" required>
+<option value="">Seleccionar mascota</option>
+</select>
+<input id="appointmentDate" type="datetime-local" required>
+<input id="appointmentReason" placeholder="Motivo de la cita">
+<button>Guardar cita</button>
+</form>
+</section>
+
+<section class="card" id="visitSection">
+<h2>🩺 Registrar atención</h2>
+<form id="visitForm">
+<select id="visitPet" required>
+<option value="">Seleccionar mascota</option>
+</select>
+<textarea id="diagnosis" placeholder="Diagnóstico"></textarea>
+<textarea id="treatment" placeholder="Tratamiento"></textarea>
+<textarea id="observations" placeholder="Observaciones"></textarea>
+<button>Guardar atención</button>
+</form>
+</section>
+
+<section class="card">
+<h2>👥 Lista de dueños</h2>
+<div id="ownersList">Cargando...</div>
+</section>
+
+<section class="card">
+<h2>🐾 Lista de mascotas</h2>
+<div id="petsList">Cargando...</div>
+</section>
+
+<section class="card">
+<h2>📅 Lista de citas</h2>
+<div id="appointmentsList">Cargando...</div>
+</section>
+
+<section class="card">
+<h2>🩺 Historial de atenciones</h2>
+<div id="visitsList">Cargando...</div>
+</section>
+
+</main>
+
+<script type="module">
+import { createClient } from
+'https://esm.sh/@supabase/supabase-js@2';
+
+// CONFIGURACIÓN SUPABASE
+const SUPABASE_URL = 'https://jqpbotzeqejgcfikapia.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_-zFJIETOj_XOq2NUhbfG3w_1RvYEXXa';
+
+const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let owners = [];
+let pets = [];
+let appointments = [];
+let visits = [];
+
+const $ = id => document.getElementById(id);
+
+function safe(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;',
+    '"':'&quot;', "'":'&#39;'
+  })[c]);
+}
+
+function message(text) {
+  $('status').textContent = text;
+}
+
+async function loadData() {
+  const results = await Promise.all([
+    db.from('duenos').select('*').order('id',{ascending:false}),
+    db.from('mascotas').select('*').order('id',{ascending:false}),
+    db.from('citas').select('*').order('id',{ascending:false}),
+    db.from('atenciones').select('*').order('id',{ascending:false})
+  ]);
+
+  const error = results.find(r => r.error);
+
+  if(error) {
+    message('Error de conexión: '+error.error.message);
+    return;
+  }
+
+  [owners,pets,appointments,visits] = results.map(r=>r.data || []);
+
+  $('totalOwners').textContent=owners.length;
+  $('totalPets').textContent=pets.length;
+  $('totalAppointments').textContent=appointments.length;
+  $('totalVisits').textContent=visits.length;
+
+  $('ownersList').innerHTML=owners.map(o=>`
+    <div class="item">
+      <div><b>${safe(o.nombre)}</b><br>
+      <small>${safe(o.telefono)} · ${safe(o.correo)}</small></div>
+      ${canDelete()?`<button class="delete" data-table="duenos" data-id="${o.id}">Eliminar</button>`:''}
+    </div>`).join('') || 'No hay dueños registrados.';
+
+  $('petsList').innerHTML=pets.map(p=>{
+    const owner=owners.find(o=>o.id===p.dueno_id);
+    return `<div class="item">
+      <div><b>🐾 ${safe(p.nombre)}</b><br>
+      <small>${safe(p.especie)} · ${safe(p.raza)} · Dueño: ${safe(owner?.nombre || 'Sin asignar')}</small></div>
+      ${canDelete()?`<button class="delete" data-table="mascotas" data-id="${p.id}">Eliminar</button>`:''}
+    </div>`;
+  }).join('') || 'No hay mascotas registradas.';
+
+  $('appointmentsList').innerHTML=appointments.map(a=>{
+    const pet=pets.find(p=>p.id===a.mascota_id);
+    return `<div class="item"><div>
+      <b>${safe(pet?.nombre || 'Mascota')}</b><br>
+      <small>${safe(a.fecha)} · ${safe(a.motivo)} · ${safe(a.estado)}</small>
+      </div>
+      ${canDelete()?`<button class="delete" data-table="citas" data-id="${a.id}">Eliminar</button>`:''}
+    </div>`;
+  }).join('') || 'No hay citas registradas.';
+
+  $('visitsList').innerHTML=visits.map(v=>{
+    const pet=pets.find(p=>p.id===v.mascota_id);
+    return `<div class="item"><div>
+      <b>${safe(pet?.nombre || 'Mascota')}</b><br>
+      <small>Diagnóstico: ${safe(v.diagnostico)}<br>
+      Tratamiento: ${safe(v.tratamiento)}</small>
+      </div>
+      ${canDelete()?`<button class="delete" data-table="atenciones" data-id="${v.id}">Eliminar</button>`:''}
+    </div>`;
+  }).join('') || 'No hay atenciones registradas.';
+
+  $('petOwner').innerHTML='<option value="">Sin dueño asignado</option>'+
+    owners.map(o=>`<option value="${o.id}">${safe(o.nombre)}</option>`).join('');
+
+  ['appointmentPet','visitPet'].forEach(id=>{
+    $(id).innerHTML='<option value="">Seleccionar mascota</option>'+
+      pets.map(p=>`<option value="${p.id}">${safe(p.nombre)}</option>`).join('');
+  });
+
+  message('Conexión correcta con Supabase. Datos actualizados.');
+  applyRole();
+}
+
+function canDelete() {
+  return $('role').value==='Administrador';
+}
+
+function applyRole() {
+  const role=$('role').value;
+  $('currentRole').textContent=role;
+
+  $('ownerSection').classList.toggle('hidden',
+    !['Administrador','Recepción'].includes(role));
+
+  $('petSection').classList.toggle('hidden',
+    !['Administrador','Recepción'].includes(role));
+
+  $('appointmentSection').classList.toggle('hidden',
+    !['Administrador','Recepción'].includes(role));
+
+  $('visitSection').classList.toggle('hidden',
+    !['Administrador','Veterinario'].includes(role));
+
+  loadData();
+}
+
+$('role').addEventListener('change',applyRole);
+
+$('ownerForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const {error}=await db.from('duenos').insert([{
+    nombre:$('ownerName').value,
+    telefono:$('ownerPhone').value,
+    correo:$('ownerEmail').value
+  }]);
+  if(error) return message(error.message);
+  e.target.reset();
+  message('Dueño registrado.');
+  await loadData();
+});
+
+$('petForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const {error}=await db.from('mascotas').insert([{
+    nombre:$('petName').value,
+    especie:$('petSpecies').value,
+    raza:$('petBreed').value,
+    edad:Number($('petAge').value)||0,
+    dueno_id:$('petOwner').value || null
+  }]);
+  if(error) return message(error.message);
+  e.target.reset();
+  message('Mascota registrada.');
+  await loadData();
+});
+
+$('appointmentForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const {error}=await db.from('citas').insert([{
+    mascota_id:Number($('appointmentPet').value),
+    fecha:new Date($('appointmentDate').value).toISOString(),
+    motivo:$('appointmentReason').value,
+    estado:'Pendiente'
+  }]);
+  if(error) return message(error.message);
+  e.target.reset();
+  message('Cita registrada.');
+  await loadData();
+});
+
+$('visitForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const {error}=await db.from('atenciones').insert([{
+    mascota_id:Number($('visitPet').value),
+    diagnostico:$('diagnosis').value,
+    tratamiento:$('treatment').value,
+    observaciones:$('observations').value
+  }]);
+  if(error) return message(error.message);
+  e.target.reset();
+  message('Atención registrada.');
+  await loadData();
+});
+
+document.addEventListener('click',async e=>{
+  const btn=e.target.closest('[data-table]');
+  if(!btn) return;
+  if(!canDelete()) return message('No tienes permiso demo.');
+  if(!confirm('¿Eliminar este registro?')) return;
+
+  const {error}=await db.from(btn.dataset.table)
+    .delete().eq('id',Number(btn.dataset.id));
+
+  if(error) return message(error.message);
+  message('Registro eliminado.');
+  await loadData();
+});
+
+if(SUPABASE_URL.includes('PEGA_AQUI') ||
+   SUPABASE_KEY.includes('PEGA_AQUI')) {
+  message('Falta configurar las credenciales de Supabase.');
+} else {
+  loadData();
+}
+</script>
+</body>
+</html>
+
